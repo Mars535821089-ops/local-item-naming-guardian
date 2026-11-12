@@ -130,7 +130,8 @@ def enroll_rule(base, plist, name, sources, home=None, original_target=None):
         rules.append(rule); save(root/'rules.json',rules)
         return rule
 
-def rotate_rule(base, label, new_target, sources, working_directory, home=None, apply=False):
+def rotate_rule(base, label, new_target, sources, working_directory, home=None, apply=False,
+                restore_previous_rule=None):
     """Explicitly replace one pinned launch target without dropping its purpose wrapper.
 
     The caller owns service stop/start and keeps its old plist/rule snapshot for
@@ -183,6 +184,33 @@ def rotate_rule(base, label, new_target, sources, working_directory, home=None, 
         desired['WorkingDirectory']=str(working_directory)
         new_rule['behavior_sha256']=behavioral_hash(desired)
         verify_identity(new_rule,desired)
+        if restore_previous_rule is not None:
+            # A rollback can restore the *original* rotation metadata only if
+            # every other field would already equal the protected snapshot.
+            # This prevents an untrusted snapshot from changing another rule
+            # or weakening target/source/launcher pins under the rotation lock.
+            if not isinstance(restore_previous_rule,dict) or restore_previous_rule.get('label')!=label:
+                raise Protected('restore snapshot is not the selected previous rule')
+            saved_meta=restore_previous_rule.get('original_metadata')
+            projected_meta=new_rule.get('original_metadata')
+            if (not isinstance(saved_meta,dict) or not isinstance(projected_meta,dict)
+                    or set(saved_meta)-{'Program','argv0'} != set(projected_meta)-{'Program','argv0'}
+                    or any(saved_meta[k]!=projected_meta[k] for k in set(saved_meta)-{'Program','argv0'})
+                    or saved_meta.get('argv0')!=str(new_target)
+                    or saved_meta.get('Program') not in (None,str(new_target))):
+                raise Protected('restore snapshot original launcher metadata differs')
+            new_rule['original_metadata']=copy.deepcopy(saved_meta)
+            previous={k:v for k,v in restore_previous_rule.items() if k!='rotated_at'}
+            projected={k:v for k,v in new_rule.items() if k!='rotated_at'}
+            if previous!=projected:
+                keys=sorted(key for key in set(previous)|set(projected)
+                            if previous.get(key)!=projected.get(key))
+                raise Protected('restore snapshot differs from pinned previous rule: '+','.join(keys))
+            if 'rotated_at' in restore_previous_rule:
+                new_rule['rotated_at']=restore_previous_rule['rotated_at']
+            else:
+                new_rule.pop('rotated_at',None)
+            verify_identity(new_rule,desired)
         old_rules=copy.deepcopy(rules)
         rules[position]=new_rule
         committed=False

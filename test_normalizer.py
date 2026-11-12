@@ -78,6 +78,38 @@ class NormalizeSafety(unittest.TestCase):
                       home=self.home,apply=True)
         self.assertEqual(plistlib.loads(self.plist.read_bytes())['Program'],str(old_entry))
         self.assertEqual(self.normalize()[0]['status'],'already_normalized')
+
+    def test_guarded_rotation_restores_exact_original_rule_bytes(self):
+        old=self.rule();self.normalize()
+        rules_path=self.base/'normalization/rules.json'
+        original_bytes=rules_path.read_bytes()
+        original_rule=copy.deepcopy(n.load_rules(self.base)[0])
+        newtarget=self.home/'new-release'/'bin'/'python';newtarget.parent.mkdir(parents=True)
+        shutil.copyfile('/usr/bin/true',newtarget);newtarget.chmod(0o700)
+        newsource=self.home/'new-release'/'main.py';newsource.write_text('"""New verified source."""\n')
+        n.rotate_rule(self.base,'local.test.worker',newtarget,[newsource],newtarget.parent.parent,
+                      home=self.home,apply=True)
+        self.assertNotEqual(rules_path.read_bytes(),original_bytes)
+        n.rotate_rule(self.base,'local.test.worker',Path('/usr/bin/true'),[self.source],self.home,
+                      home=self.home,apply=True,restore_previous_rule=original_rule)
+        self.assertEqual(rules_path.read_bytes(),original_bytes)
+
+    def test_guarded_rotation_rejects_unrelated_snapshot_field_without_write(self):
+        self.rule();self.normalize()
+        original_rule=copy.deepcopy(n.load_rules(self.base)[0])
+        newtarget=self.home/'new-release'/'bin'/'python';newtarget.parent.mkdir(parents=True)
+        shutil.copyfile('/usr/bin/true',newtarget);newtarget.chmod(0o700)
+        newsource=self.home/'new-release'/'main.py';newsource.write_text('"""New verified source."""\n')
+        n.rotate_rule(self.base,'local.test.worker',newtarget,[newsource],newtarget.parent.parent,
+                      home=self.home,apply=True)
+        rules_path=self.base/'normalization/rules.json'
+        before_rules,before_plist=rules_path.read_bytes(),self.plist.read_bytes()
+        forged={**original_rule,'user_added_setting':'forbidden'}
+        with self.assertRaisesRegex(n.Protected,'snapshot'):
+            n.rotate_rule(self.base,'local.test.worker',Path('/usr/bin/true'),[self.source],self.home,
+                          home=self.home,apply=True,restore_previous_rule=forged)
+        self.assertEqual(rules_path.read_bytes(),before_rules)
+        self.assertEqual(self.plist.read_bytes(),before_plist)
     def test_rotation_fails_closed_when_current_pinned_source_changed(self):
         self.rule();self.normalize();old_config=self.plist.read_bytes()
         self.source.write_text('"""Changed without approval."""\n')
