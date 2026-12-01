@@ -198,7 +198,15 @@ def run_automatic_naming(base):
     previous=read(base/'automatic-naming.json',{}).get('results',[])
     return normalizer.normalize(base,refresh_labels=[x['label'] for x in previous if not x.get('display_verified')])
 
+def current_background_records(scan, launch):
+    from urllib.parse import unquote, urlparse
+    label=launch['name']
+    return [r for r in scan.rows.values() if r['kind']=='后台注册'
+        and r.get('identifier') in ('8.'+label,'16.'+label)
+        and unquote(urlparse(r.get('path','')).path)==launch['path']]
+
 def current_actions(scan, results):
+    from normalizer import validate_name, Protected
     actions={}
     launches={r['name']:r for r in scan.rows.values() if r['kind']=='启动服务'}
     statuses={r['label']:r for r in results}
@@ -210,16 +218,39 @@ def current_actions(scan, results):
         if not ident.startswith(('8.','16.')): continue
         label=ident.split('.',1)[1];launch=launches.get(label)
         if not launch: continue
+        if r not in current_background_records(scan,launch):continue
         local=str(P.home()/'Library/LaunchAgents') in launch['path'] or label.startswith(('com.mars.','local.mars.'))
         vague=re.fullmatch(r'(?:bash|sh|zsh|csh|python[\d.]*|Python|node|ruby|perl|osascript|exec|cc-switch|[^/]+\.sh)',r['name'])
         if not local or not vague: continue
         status=statuses.get(label,{})
         actions.setdefault(label,{'label':label,'name':r['name'],'path':launch['path'],'status':'awaiting_display' if status.get('status') in ['applied','already_normalized'] else 'needs_evidence','resolution':'启动配置已规范，等待系统显示刷新' if status else '用途未登记或系统服务：保留原项'})
+    # User-authored services must explain their purpose even if their current
+    # name is a normal English product-like string. Do not impose this policy
+    # on vendor-owned applications in the same LaunchAgents directory.
+    for label,launch in launches.items():
+        if not label.startswith(('com.mars.','local.mars.')) or label in actions:
+            continue
+        # BTM also retains obsolete registrations. Only the exact current plist
+        # can be used as evidence of the current display name.
+        records=current_background_records(scan,launch)
+        names=sorted(set(r['name'] for r in records))
+        if not names:
+            names=[P(launch.get('executable','')).name]
+        try:
+            for name in names:validate_name(name)
+        except (Protected,TypeError):
+            status=statuses.get(label,{})
+            normalized=status.get('status') in ('applied','already_normalized')
+            actions[label]={'label':label,'name':' / '.join(names),'path':launch['path'],
+                'status':'awaiting_display' if normalized else 'needs_evidence',
+                'resolution':'启动配置已规范，等待系统显示刷新' if normalized else '自建服务名称未完整说明类别、项目与用途；需核实后规范'}
     return list(actions.values())
 
 def observed_results(scan, results):
+    launches={r['name']:r for r in scan.rows.values() if r['kind']=='启动服务'}
     for r in results:
-        matches=[x for x in scan.rows.values() if x['kind']=='后台注册' and x.get('identifier') in ['8.'+r['label'],'16.'+r['label']]]
+        launch=launches.get(r['label'])
+        matches=current_background_records(scan,launch) if launch else []
         r['display_verified']=bool(matches) and all(x['name']==r['name'] for x in matches)
     return results
 

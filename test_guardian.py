@@ -53,5 +53,39 @@ class AutomaticScan(unittest.TestCase):
   scan=g.Scan();scan.rows={'启动服务:/x':{'kind':'启动服务','name':'local.x','path':'/x','executable':'/state/用途名称'}}
   self.assertEqual(g.current_actions(scan,[{'label':'local.x','name':'系统-项目-明确描述服务用途','status':'already_normalized'}]),[])
  def test_unknown_generic_service_is_current_action(self):
-  scan=g.Scan();scan.rows={'launch':{'kind':'启动服务','name':'local.x','path':str(pathlib.Path.home()/'Library/LaunchAgents/local.x.plist'),'executable':'/usr/bin/python3'},'btm':{'kind':'后台注册','name':'python3','identifier':'8.local.x','path':'file:///x'}}
+  launch=pathlib.Path.home()/'Library/LaunchAgents/local.x.plist'
+  scan=g.Scan();scan.rows={'launch':{'kind':'启动服务','name':'local.x','path':str(launch),'executable':'/usr/bin/python3'},'btm':{'kind':'后台注册','name':'python3','identifier':'8.local.x','path':launch.as_uri()}}
   self.assertEqual(g.current_actions(scan,[])[0]['label'],'local.x')
+
+class CompletePurposeAudit(unittest.TestCase):
+ def scan(self,label,name,registered=True):
+  scan=g.Scan()
+  scan.rows['launch']={'kind':'启动服务','name':label,'path':str(pathlib.Path.home()/'Library/LaunchAgents'/(label+'.plist')),'executable':'/Applications/'+name+'.app/Contents/MacOS/'+name}
+  if registered:scan.rows['btm']={'kind':'后台注册','name':name,'identifier':'8.'+label,'path':pathlib.Path(scan.rows['launch']['path']).as_uri()}
+  return scan
+ def test_custom_english_name_is_not_mistaken_for_a_complete_purpose(self):
+  actions=g.current_actions(self.scan('com.mars.example-dns','Example Network DNS'),[])
+  self.assertEqual([x['label'] for x in actions],['com.mars.example-dns'])
+ def test_custom_unregistered_launch_is_also_checked(self):
+  actions=g.current_actions(self.scan('local.mars.example','Example Inventory',False),[])
+  self.assertEqual(actions[0]['status'],'needs_evidence')
+ def test_recognizable_third_party_product_is_preserved(self):
+  self.assertEqual(g.current_actions(self.scan('com.google.GoogleUpdater.wake','GoogleUpdater'),[]),[])
+ def test_clear_custom_purpose_does_not_create_a_false_positive(self):
+  self.assertEqual(g.current_actions(self.scan('com.mars.example','网络盘点-示例项目-发布节点清单与变更通知'),[]),[])
+ def test_actual_display_regression_is_not_hidden_by_a_successful_rule(self):
+  result={'label':'com.mars.example','name':'网络盘点-示例项目-发布节点清单与变更通知','status':'already_normalized'}
+  self.assertEqual(g.current_actions(self.scan('com.mars.example','Example Inventory'),[result])[0]['status'],'awaiting_display')
+ def test_stale_generic_record_cannot_override_current_purpose(self):
+  label='com.mars.example';name='网络盘点-示例项目-发布节点清单与变更通知'
+  scan=self.scan(label,name)
+  scan.rows['old']={'kind':'后台注册','name':'python3','identifier':'8.'+label,'path':'file:///obsolete/example.plist'}
+  self.assertEqual(g.current_actions(scan,[]),[])
+  results=g.observed_results(scan,[{'label':label,'name':name,'status':'already_normalized'}])
+  self.assertTrue(results[0]['display_verified'])
+ def test_stale_clear_name_cannot_hide_current_generic_name(self):
+  label='com.mars.example';name='网络盘点-示例项目-发布节点清单与变更通知'
+  scan=self.scan(label,'python3')
+  scan.rows['old']={'kind':'后台注册','name':name,'identifier':'8.'+label,'path':'file:///obsolete/example.plist'}
+  self.assertEqual(g.current_actions(scan,[])[0]['name'],'python3')
+  self.assertFalse(g.observed_results(scan,[{'label':label,'name':name,'status':'already_normalized'}])[0]['display_verified'])
