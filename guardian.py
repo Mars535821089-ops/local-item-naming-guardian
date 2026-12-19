@@ -176,6 +176,7 @@ def report(base,state,rules):
     body='''<!doctype html><meta charset="utf-8"><title>本机项目命名管家</title><style>body{font:15px system-ui;margin:32px;background:#f5f6f8;color:#182332}td,th{padding:10px;text-align:left;border-bottom:1px solid #ddd;word-break:break-all}table{width:100%;border-collapse:collapse}input{padding:12px;width:80%}pre{white-space:pre-wrap}</style><h1>本机项目命名管家</h1><p>本地自动核查 · 不上传数据 · 不自动删除 · 不改第三方签名或权限</p>'''
     body+='<p>最近核查（UTC）：'+esc(state['at'])+'；项目 '+str(len(state['items']))+'</p>'
     body+='<details open><summary>当前需处理项目（历史变更不计入）</summary><pre>'+esc(json.dumps(list(read(base/'待核查.json',{}).values())[-30:],ensure_ascii=False,indent=2))+'</pre></details>'
+    body+='<details open><summary>受保护项目复核（不计入命名待办）</summary><pre>'+esc(json.dumps(list(read(base/'规则复核.json',{}).values()),ensure_ascii=False,indent=2))+'</pre></details>'
     body+='<details open><summary>自动规范化与系统显示验证</summary><pre>'+esc(json.dumps(read(base/'automatic-naming.json',{}),ensure_ascii=False,indent=2))+'</pre></details>'
     body+='<details><summary>覆盖限制与读取状态</summary><pre>'+esc(json.dumps(read(base/'coverage.json',[]),ensure_ascii=False,indent=2))+'</pre></details>'
     body+='<p><a href="变更历史.json">累计变更历史</a> · <a href="coverage.json">覆盖范围与读取限制</a></p><input id="q" placeholder="搜索名称、用途、来源路径"><table><thead><tr><th>类别</th><th>名称</th><th>用途／归属</th><th>路径</th></tr></thead><tbody>'+''.join(rows)+'</tbody></table>'
@@ -246,6 +247,18 @@ def current_actions(scan, results):
                 'resolution':'启动配置已规范，等待系统显示刷新' if normalized else '自建服务名称未完整说明类别、项目与用途；需核实后规范'}
     return list(actions.values())
 
+def badge_counts(actions):
+    naming,review=partition_actions(actions)
+    return {
+        'naming':len(naming),
+        'review':len(review),
+    }
+
+def partition_actions(actions):
+    review=[action for action in actions if action['status']=='protected']
+    naming=[action for action in actions if action['status']!='protected']
+    return naming,review
+
 def observed_results(scan, results):
     launches={r['name']:r for r in scan.rows.values() if r['kind']=='启动服务'}
     for r in results:
@@ -277,12 +290,15 @@ def scan_once(base):
             if key not in inbox: inbox[key]={'first_seen':stamp(),**e}
         save(base/'变更历史.json',inbox)
         actions=current_actions(scan,automatic)
-        save(base/'待核查.json',{x['label']:x for x in actions})
+        naming_actions,review_alerts=partition_actions(actions)
+        counts=badge_counts(actions)
+        save(base/'待核查.json',{x['label']:x for x in naming_actions})
+        save(base/'规则复核.json',{x['label']:x for x in review_alerts})
         save(base/'automatic-naming.json',{'at':stamp(),'results':automatic})
         save(base/'coverage.json',scan.coverage)
         save(base/'state.json',state); report(base,state,rules)
         # Background completion evidence contains no project paths or command arguments.
-        save(base/'health.json',{'last_success':state['at'],'items':len(scan.rows),'coverage_gaps':len([c for c in scan.coverage if c['status']!='ok']),'current_actions':len(actions),'auto_managed':len(automatic),'auto_applied':sum(x['status']=='applied' for x in automatic)})
+        save(base/'health.json',{'last_success':state['at'],'items':len(scan.rows),'coverage_gaps':len([c for c in scan.coverage if c['status']!='ok']),'current_actions':len(actions),'naming_actions':counts['naming'],'review_alerts':counts['review'],'auto_managed':len(automatic),'auto_applied':sum(x['status']=='applied' for x in automatic)})
         print(json.dumps({'items':len(scan.rows),'new_events':len(events),'pending':len(actions),'at':state['at']}))
 
 def validate_registration(d):

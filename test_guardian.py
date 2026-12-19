@@ -89,3 +89,31 @@ class CompletePurposeAudit(unittest.TestCase):
   scan.rows['old']={'kind':'后台注册','name':name,'identifier':'8.'+label,'path':'file:///obsolete/example.plist'}
   self.assertEqual(g.current_actions(scan,[])[0]['name'],'python3')
   self.assertFalse(g.observed_results(scan,[{'label':label,'name':name,'status':'already_normalized'}])[0]['display_verified'])
+
+class BadgeCounts(unittest.TestCase):
+ def test_empty_counts(self):
+  self.assertEqual(g.badge_counts([]),{'naming':0,'review':0})
+ def test_protected_items_do_not_count_as_naming_work(self):
+  actions=[{'status':'protected'} for _ in range(23)]
+  self.assertEqual(g.badge_counts(actions),{'naming':0,'review':23})
+ def test_naming_and_protected_counts_are_separate(self):
+  actions=[{'status':'awaiting_display'}]+[{'status':'protected'} for _ in range(6)]
+  self.assertEqual(g.badge_counts(actions),{'naming':1,'review':6})
+ def test_scan_persists_protected_reviews_separately_and_keeps_history(self):
+  with tempfile.TemporaryDirectory() as d:
+   base=pathlib.Path(d);history={'old-event':{'kind':'历史事件','name':'保留原样'}}
+   g.save(base/'变更历史.json',history);scan=g.Scan()
+   actions=[{'label':'local.mars.naming','name':'python3','status':'needs_evidence'},
+            {'label':'local.mars.protected','name':'python3','status':'protected','resolution':'保留并复核'}]
+   with mock.patch.object(g,'run_automatic_naming',return_value=[]), \
+        mock.patch.object(g.Scan,'run',return_value=scan), \
+        mock.patch.object(g,'current_actions',return_value=actions):
+    g.scan_once(base)
+   self.assertEqual(list(g.read(base/'待核查.json',{})),['local.mars.naming'])
+   self.assertEqual(list(g.read(base/'规则复核.json',{})),['local.mars.protected'])
+   self.assertEqual(g.read(base/'变更历史.json',{}),history)
+   health=g.read(base/'health.json',{})
+   self.assertEqual((health['naming_actions'],health['review_alerts']),(1,1))
+   dashboard=(base/'项目用途看板.html').read_text()
+   self.assertIn('当前需处理项目',dashboard)
+   self.assertIn('受保护项目复核',dashboard)
