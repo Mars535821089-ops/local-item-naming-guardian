@@ -54,15 +54,13 @@ final class Guardian: NSObject, NSApplicationDelegate {
             let file = self.base.appendingPathComponent("health.json")
             let data = try? Data(contentsOf: file)
             let health = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String:Any] }
-            guard let naming = health?["naming_actions"] as? Int,
-                  let review = health?["review_alerts"] as? Int else {
+            guard let naming = health?["naming_actions"] as? Int else {
                 self.item.button?.title = "命名 ?"
                 self.item.button?.toolTip = "核查完成，但状态分类数据不可用；请查看看板"
                 return
             }
-            let total = naming + review
-            self.item.button?.title = "命名\(naming) 复核\(review)"
-            self.item.button?.toolTip = "命名待处理 \(naming) 项；受保护复核 \(review) 项；合计 \(total) 项。最近核查：\(DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .short))；详情见看板"
+            self.item.button?.title = "命名\(naming)"
+            self.item.button?.toolTip = "命名待处理 \(naming) 项；受保护项目复核详情见看板。最近核查：\(DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .short))"
         }}
         do { try process.run() } catch { running = false; item.button?.title = "命名 !" }
         DispatchQueue.main.asyncAfter(deadline: .now()+180) { if process.isRunning { process.terminate() } }

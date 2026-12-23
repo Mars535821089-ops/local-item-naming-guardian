@@ -1,6 +1,9 @@
 import unittest,tempfile,pathlib,unittest.mock as mock
 import guardian as g
 class Safety(unittest.TestCase):
+ def test_coverage_summary_separates_errors_unverified_paths_and_limits(self):
+  coverage=[{'status':'ok'},{'status':'未解析'},{'status':'路径不存在；未通过该路径验证授权状态'},{'status':'覆盖限制：不绕过系统保护'}]
+  self.assertEqual(g.coverage_counts(coverage),{'coverage_gaps':2,'coverage_errors':1,'coverage_unverified':1,'coverage_limits':1})
  def test_missing_privacy_database_is_not_reported_as_permission_denial(self):
   scan=g.Scan()
   with tempfile.TemporaryDirectory() as d:

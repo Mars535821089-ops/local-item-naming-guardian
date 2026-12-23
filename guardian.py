@@ -34,6 +34,12 @@ def missing_status(path):
 def delta(old,new):
     return ([k for k in new if k not in old], [k for k in new if k in old and new[k]!=old[k]], [k for k in old if k not in new])
 
+def coverage_counts(coverage):
+    errors=sum(c.get('status') in ('不可读取或扫描未完成','未解析','不可用') for c in coverage)
+    unverified=sum(c.get('status','').startswith('路径不存在') for c in coverage)
+    limits=sum(c.get('status','').startswith('覆盖限制') for c in coverage)
+    return {'coverage_gaps':errors+unverified,'coverage_errors':errors,'coverage_unverified':unverified,'coverage_limits':limits}
+
 class Scan:
     def __init__(self): self.rows={}; self.coverage=[]
     def source(self,name,fn):
@@ -303,7 +309,7 @@ def scan_once(base):
         save(base/'coverage.json',scan.coverage)
         save(base/'state.json',state); report(base,state,rules)
         # Background completion evidence contains no project paths or command arguments.
-        save(base/'health.json',{'last_success':state['at'],'items':len(scan.rows),'coverage_gaps':len([c for c in scan.coverage if c['status']!='ok']),'current_actions':len(actions),'naming_actions':counts['naming'],'review_alerts':counts['review'],'auto_managed':len(automatic),'auto_applied':sum(x['status']=='applied' for x in automatic)})
+        save(base/'health.json',{'last_success':state['at'],'items':len(scan.rows),**coverage_counts(scan.coverage),'current_actions':len(actions),'naming_actions':counts['naming'],'review_alerts':counts['review'],'auto_managed':len(automatic),'auto_applied':sum(x['status']=='applied' for x in automatic)})
         print(json.dumps({'items':len(scan.rows),'new_events':len(events),'pending':len(actions),'at':state['at']}))
 
 def validate_registration(d):
