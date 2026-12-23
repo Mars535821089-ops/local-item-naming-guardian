@@ -1,6 +1,12 @@
 import unittest,tempfile,pathlib,unittest.mock as mock
 import guardian as g
 class Safety(unittest.TestCase):
+ def test_missing_privacy_database_is_not_reported_as_permission_denial(self):
+  scan=g.Scan()
+  with tempfile.TemporaryDirectory() as d:
+   path=pathlib.Path(d)/'TCC.db'
+   scan.source_if_present('privacy',path,lambda: (_ for _ in ()).throw(AssertionError('must not open missing database')))
+  self.assertEqual(scan.coverage,[{'source':'privacy','status':'路径不存在；未通过该路径验证授权状态','records_added':0}])
  def test_offline_volume_never_obsolete(self):
   with mock.patch('os.path.ismount',return_value=False): self.assertIn('保留',g.missing_status('/Volumes/offline/project/run'))
  def test_permission_gap_suppresses_false_removal(self):

@@ -42,6 +42,11 @@ class Scan:
             fn(); self.coverage.append({'source':name,'status':'ok','records_added':len(self.rows)-before})
         except Exception as e:
             self.coverage.append({'source':name,'status':'不可读取或扫描未完成','error_type':type(e).__name__})
+    def source_if_present(self,name,path,fn):
+        if not path.exists():
+            self.coverage.append({'source':name,'status':'路径不存在；未通过该路径验证授权状态','records_added':0})
+            return
+        self.source(name,fn)
     def add(self,kind,key,name,path='',**extra):
         self.rows[kind+':'+key]={'kind':kind,'name':name,'path':str(path),**extra}
     def launches(self,root):
@@ -131,7 +136,7 @@ class Scan:
         self.source('应用、内嵌服务与快捷服务',self.apps)
         self.source('后台注册',self.btm)
         for p in [P('/Library/Application Support/com.apple.TCC/TCC.db'),HOME/'Library/Application Support/com.apple.TCC/TCC.db']:
-            self.source('隐私权限 '+str(p),lambda p=p:self.tcc(p))
+            self.source_if_present('隐私权限 '+str(p),p,lambda p=p:self.tcc(p))
         self.source('防火墙',self.firewall); self.source('系统与应用扩展',self.extensions)
         for root in [P('/Library/Audio/Plug-Ins/HAL'),HOME/'Library/Audio/Plug-Ins/HAL',P('/Library/PreferencePanes'),HOME/'Library/PreferencePanes',HOME/'Library/Services',P('/Library/Services')]:
             def scanroot(root=root):
