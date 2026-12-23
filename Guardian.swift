@@ -10,7 +10,8 @@ final class Guardian: NSObject, NSApplicationDelegate {
     let base = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Mars Item Guardian")
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.title = "命名 ◷"
+        item.button?.title = "命名0"
+        refreshStatus()
         let menu = NSMenu()
         menu.addItem(withTitle: "打开项目用途与变更看板", action: #selector(openReport), keyEquivalent: "").target = self
         menu.addItem(withTitle: "立即核查", action: #selector(manualScan), keyEquivalent: "").target = self
@@ -40,9 +41,22 @@ final class Guardian: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now()+delay) { self.pending = false; self.scan() }
     }
     @objc func manualScan() { scan() }
+    func refreshStatus() {
+        let data = try? Data(contentsOf: base.appendingPathComponent("health.json"))
+        let health = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String:Any] }
+        guard let naming = health?["naming_actions"] as? Int, naming >= 0 else {
+            item.button?.toolTip = "尚无有效核查结果；保留当前显示，请查看看板"
+            return
+        }
+        item.button?.title = naming == 0 ? "命名✔" : "命名\(naming)"
+        let errors = (health?["coverage_errors"] as? Int).map(String.init) ?? "未提供"
+        let lastSuccess = health?["last_success"] as? String ?? "未知"
+        item.button?.toolTip = "上次核查发现命名待处理 \(naming) 项；覆盖错误 \(errors) 项；最近完成：\(lastSuccess)。复核与覆盖详情见看板"
+    }
     func scan() {
         guard !running else { return }
-        running = true; lastStart = Date(); item.button?.title = "命名 ◷"
+        running = true; lastStart = Date()
+        item.button?.toolTip = "正在核查；菜单栏保留上次结果"
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         process.arguments = [base.appendingPathComponent("guardian.py").path, "scan"]
@@ -50,19 +64,10 @@ final class Guardian: NSObject, NSApplicationDelegate {
         process.standardError = FileHandle.nullDevice
         process.terminationHandler = { task in DispatchQueue.main.async {
             self.running = false
-            if task.terminationStatus != 0 { self.item.button?.title = "命名 !"; self.item.button?.toolTip = "核查失败；现有项目未被修改"; return }
-            let file = self.base.appendingPathComponent("health.json")
-            let data = try? Data(contentsOf: file)
-            let health = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String:Any] }
-            guard let naming = health?["naming_actions"] as? Int else {
-                self.item.button?.title = "命名 ?"
-                self.item.button?.toolTip = "核查完成，但状态分类数据不可用；请查看看板"
-                return
-            }
-            self.item.button?.title = "命名\(naming)"
-            self.item.button?.toolTip = "命名待处理 \(naming) 项；受保护项目复核详情见看板。最近核查：\(DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .short))"
+            if task.terminationStatus != 0 { self.item.button?.toolTip = "本次核查失败；菜单栏保留上次结果，请查看看板"; return }
+            self.refreshStatus()
         }}
-        do { try process.run() } catch { running = false; item.button?.title = "命名 !" }
+        do { try process.run() } catch { running = false; item.button?.toolTip = "本次核查未能启动；菜单栏保留上次结果" }
         DispatchQueue.main.asyncAfter(deadline: .now()+180) { if process.isRunning { process.terminate() } }
     }
     @objc func openReport() { NSWorkspace.shared.open(base.appendingPathComponent("项目用途看板.html")) }
