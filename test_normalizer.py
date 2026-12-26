@@ -17,6 +17,14 @@ try:
 except ModuleNotFoundError:
     n = None
 
+class DisabledStateParsing(unittest.TestCase):
+    def test_boolean_and_word_overrides_have_identical_meaning(self):
+        for value,expected in [('true','true'),('disabled','true'),('false','false'),('enabled','false')]:
+            with self.subTest(value=value):
+                result=subprocess.CompletedProcess([],0,stdout=('"local.example" => '+value).encode())
+                with patch.object(n.subprocess,'run',return_value=result):
+                    self.assertEqual(n.disabled_state('local.example'),expected)
+
 class NormalizeSafety(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(n, 'automatic normalizer is not implemented')

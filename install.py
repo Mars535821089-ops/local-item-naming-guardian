@@ -12,9 +12,14 @@ NAME='系统维护-命名管家-核查新增项目并记录用途'
 
 def install(build,update=False):
     src=Path(__file__).parent;home=Path.home();base=home/'Library/Application Support/Mars Item Guardian'
-    app=home/'Applications'/(NAME+'.app');plist=home/'Library/LaunchAgents/com.mars.item-naming-guardian.plist'
+    app=Path('/Applications')/(NAME+'.app');plist=home/'Library/LaunchAgents/com.mars.item-naming-guardian.plist'
     if update:
-        if not app.is_dir() or not plist.is_file():raise SystemExit('Install the application first')
+        if not plist.is_file():raise SystemExit('Install the application first')
+        config=plistlib.loads(plist.read_bytes())
+        executable=Path(config['Program'])
+        app=executable.parent.parent.parent
+        if app.name!=NAME+'.app' or executable!=app/'Contents/MacOS'/NAME or not executable.is_file():
+            raise SystemExit('Installed application path does not match the naming guardian')
     elif app.exists() or plist.exists():raise SystemExit('Existing app or agent: refusing overwrite; use --update-runtime')
     base.mkdir(parents=True,exist_ok=True);base.chmod(0o700)
     # Serialize against the active scanner; deploy dependency before the calling module.

@@ -292,8 +292,9 @@ def service_state(label):
 def disabled_state(label):
     r = subprocess.run(['/bin/launchctl','print-disabled','gui/'+str(os.getuid())],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=10)
     if r.returncode: return None
-    m = re.search(rb'"'+re.escape(label.encode())+rb'"\s*=>\s*(true|false)',r.stdout)
-    return m.group(1).decode() if m else 'unspecified'
+    m = re.search(rb'"'+re.escape(label.encode())+rb'"\s*=>\s*(true|false|disabled|enabled)\b',r.stdout)
+    if not m:return 'unspecified'
+    return 'true' if m.group(1) in (b'true',b'disabled') else 'false'
 
 def refresh_display(rule, before):
     # Legacy load refreshes BTM registration for an already loaded job without enable/force flags.
